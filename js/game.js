@@ -380,27 +380,6 @@ function draw() {
         });
     }
 
-    // 3. 繪製玩家
-    let jumpHeight = 0;
-    if (gameState.player.isMoving) {
-        // 跳躍拋物線計算
-        jumpHeight = Math.sin(gameState.player.moveProgress * Math.PI) * 15;
-    }
-    
-    // 玩家位置插值 (平滑移動)
-    const renderX = lerp(gameState.player.x, gameState.player.targetX, gameState.player.moveProgress);
-    const renderY = lerp(gameState.player.y, gameState.player.targetY, gameState.player.moveProgress);
-
-    drawVoxelRect(
-        renderX + (1 - gameState.player.width)/2, 
-        renderY + (1 - gameState.player.height)/2, 
-        gameState.player.width, 
-        gameState.player.height, 
-        COLORS.player, 
-        COLORS.playerSide, 
-        jumpHeight
-    );
-
     // 繪製粒子 (水花)
     gameState.particles.forEach((p, index) => {
         p.life--;
@@ -423,8 +402,28 @@ function draw() {
     const bottomGrassHeight = bottomGrassRows * GRID_SIZE; // 120px
     
     // 先填充綠色背景，確保完全覆蓋底部
-    ctx.fillStyle = COLORS.grass;
-    ctx.fillRect(0, canvas.height - bottomGrassHeight, canvas.width, bottomGrassHeight);
+    // 但跳過主角所在的位置，避免覆蓋主角
+    const playerRenderY = lerp(gameState.player.y, gameState.player.targetY, gameState.player.moveProgress);
+    const playerScreenY = (playerRenderY - viewport.offsetY) * GRID_SIZE;
+    const playerHeight = gameState.player.height * GRID_SIZE;
+    const bottomGrassStartY = canvas.height - bottomGrassHeight;
+    
+    // 填充底部草地，但保留主角位置的空間
+    if (playerScreenY < bottomGrassStartY || playerScreenY + playerHeight > canvas.height) {
+        // 主角不在底部草地範圍內，正常填充
+        ctx.fillStyle = COLORS.grass;
+        ctx.fillRect(0, bottomGrassStartY, canvas.width, bottomGrassHeight);
+    } else {
+        // 主角在底部草地範圍內，分段填充
+        if (playerScreenY > bottomGrassStartY) {
+            ctx.fillStyle = COLORS.grass;
+            ctx.fillRect(0, bottomGrassStartY, canvas.width, playerScreenY - bottomGrassStartY);
+        }
+        if (playerScreenY + playerHeight < canvas.height) {
+            ctx.fillStyle = COLORS.grass;
+            ctx.fillRect(0, playerScreenY + playerHeight, canvas.width, canvas.height - (playerScreenY + playerHeight));
+        }
+    }
     
     // 然後繪製底部草地的 voxel 效果（使用之前計算的 bottomGrassStartRow）
     for (let i = bottomGrassStartRow; i < ROWS; i++) {
@@ -433,6 +432,27 @@ function draw() {
             drawVoxelRect(0, lane.row, COLS, 1, COLORS.grass, COLORS.grassSide, 0);
         }
     }
+    
+    // 5. 最後繪製玩家，確保顯示在底部草地上方
+    let jumpHeight = 0;
+    if (gameState.player.isMoving) {
+        // 跳躍拋物線計算
+        jumpHeight = Math.sin(gameState.player.moveProgress * Math.PI) * 15;
+    }
+    
+    // 玩家位置插值 (平滑移動)
+    const renderX = lerp(gameState.player.x, gameState.player.targetX, gameState.player.moveProgress);
+    const renderY = lerp(gameState.player.y, gameState.player.targetY, gameState.player.moveProgress);
+
+    drawVoxelRect(
+        renderX + (1 - gameState.player.width)/2, 
+        renderY + (1 - gameState.player.height)/2, 
+        gameState.player.width, 
+        gameState.player.height, 
+        COLORS.player, 
+        COLORS.playerSide, 
+        jumpHeight
+    );
 }
 
 function update() {

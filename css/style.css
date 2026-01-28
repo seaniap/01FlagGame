@@ -91,7 +91,7 @@ button:active {
     transform: translateX(-50%);
     display: none; /* 預設隱藏，手機上顯示 */
     grid-template-columns: repeat(3, 60px);
-    grid-template-rows: repeat(3, 60px);
+    grid-template-rows: repeat(2, 60px);
     gap: 5px;
     pointer-events: auto;
     z-index: 1000;
@@ -123,7 +123,6 @@ button:active {
 }
 
 .touch-btn.up { grid-column: 2; grid-row: 1; }
-.touch-btn.down { grid-column: 2; grid-row: 3; }
 .touch-btn.left { grid-column: 1; grid-row: 2; }
 .touch-btn.right { grid-column: 3; grid-row: 2; }
 
