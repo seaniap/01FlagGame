@@ -1,0 +1,139 @@
+body {
+    background-color: #222;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100vh;
+    margin: 0;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    color: white;
+    overflow: hidden;
+}
+
+#game-container {
+    position: relative;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+canvas {
+    background-color: #4488aa; /* 河流底色 */
+    display: block;
+}
+
+.ui-layer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+}
+
+#message-box {
+    background: rgba(0, 0, 0, 0.8);
+    padding: 20px 40px;
+    border-radius: 10px;
+    text-align: center;
+    display: none;
+    pointer-events: auto;
+    border: 4px solid #fff;
+    box-shadow: 0 10px 0 rgba(0,0,0,0.2);
+}
+
+h1 {
+    margin: 0 0 10px 0;
+    font-size: 32px;
+    text-shadow: 2px 2px 0 #000;
+    color: #ffcc00;
+}
+
+p {
+    font-size: 18px;
+    margin-bottom: 20px;
+}
+
+button {
+    background: #ff5555;
+    color: white;
+    border: none;
+    padding: 12px 30px;
+    font-size: 20px;
+    font-weight: bold;
+    cursor: pointer;
+    border-radius: 5px;
+    border-bottom: 4px solid #cc0000;
+    transition: all 0.1s;
+}
+
+button:active {
+    transform: translateY(4px);
+    border-bottom: 0px;
+}
+
+.controls-hint {
+    margin-top: 15px;
+    color: #aaa;
+    font-size: 14px;
+}
+
+/* 觸控按鈕容器 */
+#touch-controls {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: none; /* 預設隱藏，手機上顯示 */
+    grid-template-columns: repeat(3, 60px);
+    grid-template-rows: repeat(3, 60px);
+    gap: 5px;
+    pointer-events: auto;
+    z-index: 1000;
+}
+
+/* 觸控按鈕 */
+.touch-btn {
+    width: 60px;
+    height: 60px;
+    background: rgba(255, 255, 255, 0.3);
+    border: 3px solid rgba(255, 255, 255, 0.6);
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    color: white;
+    cursor: pointer;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    transition: all 0.1s;
+    font-weight: bold;
+    text-shadow: 1px 1px 2px rgba(0,0,0,0.5);
+}
+
+.touch-btn:active {
+    background: rgba(255, 255, 255, 0.5);
+    transform: scale(0.95);
+}
+
+.touch-btn.up { grid-column: 2; grid-row: 1; }
+.touch-btn.down { grid-column: 2; grid-row: 3; }
+.touch-btn.left { grid-column: 1; grid-row: 2; }
+.touch-btn.right { grid-column: 3; grid-row: 2; }
+
+/* 手機裝置顯示觸控按鈕 */
+@media (max-width: 768px) {
+    #touch-controls {
+        display: grid;
+    }
+    
+    .controls-hint {
+        display: none; /* 隱藏鍵盤提示 */
+    }
+}
