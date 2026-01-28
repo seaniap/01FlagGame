@@ -26,6 +26,46 @@ const scoreSystem = {
     hasFallen: false      // 是否落過水
 };
 
+// 使用者行為追蹤系統
+const userBehavior = {
+    totalButtonClicks: 0,           // 總點擊次數（包括無效的）
+    clickTimestamps: [],            // 每次點擊的時間戳
+    lastMoveTime: 0,                 // 最後移動時間
+    rapidClickThreshold: 500,        // 快速點擊閾值（毫秒）
+    getRapidClickCount: function() {
+        // 計算連續快速點擊次數
+        if (this.clickTimestamps.length < 2) return 0;
+        
+        let maxRapidCount = 0;
+        let currentRapidCount = 1;
+        
+        for (let i = 1; i < this.clickTimestamps.length; i++) {
+            const timeDiff = this.clickTimestamps[i] - this.clickTimestamps[i - 1];
+            if (timeDiff <= this.rapidClickThreshold) {
+                currentRapidCount++;
+            } else {
+                maxRapidCount = Math.max(maxRapidCount, currentRapidCount);
+                currentRapidCount = 1;
+            }
+        }
+        maxRapidCount = Math.max(maxRapidCount, currentRapidCount);
+        return maxRapidCount;
+    },
+    getIdleTimeRatio: function() {
+        // 計算停留不動時間占比
+        if (!scoreSystem.startTime || !this.lastMoveTime) return 0;
+        const totalTime = Date.now() - scoreSystem.startTime;
+        if (totalTime === 0) return 0;
+        const idleTime = Date.now() - this.lastMoveTime;
+        return Math.max(0, Math.min(1, idleTime / totalTime));
+    },
+    reset: function() {
+        this.totalButtonClicks = 0;
+        this.clickTimestamps = [];
+        this.lastMoveTime = Date.now();
+    }
+};
+
 // 遊戲狀態
 const gameState = {
     player: { x: 6, y: 14, targetX: 6, targetY: 14, isMoving: false, moveProgress: 0, width: 0.8, height: 0.8 },
@@ -453,6 +493,9 @@ function checkLanding() {
 }
 
 function movePlayer(dx, dy) {
+    // 記錄移動時間
+    userBehavior.lastMoveTime = Date.now();
+    
     if (gameState.player.isMoving) return;
 
     const newX = gameState.player.x + dx;
@@ -509,6 +552,50 @@ function updateTimeDisplay() {
     timeDisplay.textContent = `${minutes}:${seconds.toString().padStart(2, '0')}`;
 }
 
+// 將行為統計寫入檔案
+function saveBehaviorStatsToFile() {
+    const stats = getUserBehaviorStats();
+    const gameData = {
+        timestamp: new Date().toISOString(),
+        gameResult: {
+            finalScore: scoreSystem.total,
+            moveScore: scoreSystem.moveScore,
+            heightBonus: scoreSystem.heightBonus,
+            boatScore: scoreSystem.boatScore,
+            perfectBonus: scoreSystem.perfectBonus,
+            hasFallen: scoreSystem.hasFallen,
+            gameDuration: scoreSystem.startTime ? ((Date.now() - scoreSystem.startTime) / 1000).toFixed(2) + '秒' : '0秒'
+        },
+        behaviorStats: {
+            totalButtonClicks: stats.totalButtonClicks,
+            successfulMoves: stats.successfulMoves,
+            failedClicks: stats.failedClicks,
+            rapidClickCount: stats.rapidClickCount,
+            idleTimeRatio: (stats.idleTimeRatio * 100).toFixed(2) + '%',
+            idleTimeRatioRaw: stats.idleTimeRatio
+        }
+    };
+    
+    // 創建 JSON 字串
+    const jsonString = JSON.stringify(gameData, null, 2);
+    
+    // 創建 Blob 並下載
+    const blob = new Blob([jsonString], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `game-stats-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    
+    // 同時輸出到控制台
+    console.log('=== 遊戲行為統計 ===');
+    console.log(JSON.stringify(gameData, null, 2));
+    console.log('統計檔案已下載');
+}
+
 // 計算最終分數
 function calculateFinalScore() {
     // 完美通關獎勵
@@ -546,6 +633,9 @@ function showScoreBreakdown() {
             <span class="score-label" style="font-size: 18px;">總分:</span>
             <span class="score-value" style="font-size: 18px;">${scoreSystem.total}</span>
         </div>
+        <div style="margin-top: 10px; padding-top: 10px; font-size: 12px; color: #aaa; text-align: center;">
+            行為統計已自動儲存到檔案
+        </div>
     `;
     scoreBreakdown.innerHTML = breakdown;
     scoreBreakdown.style.display = 'block';
@@ -574,6 +664,10 @@ function startGame() {
     scoreSystem.lastBoatScoreTime = Date.now();
     scoreSystem.currentBoatColor = null;
     scoreSystem.hasFallen = false;
+    
+    // 重置行為追蹤
+    userBehavior.reset();
+    
     updateScore();
     updateTimeDisplay();
     if (scoreBreakdown) {
@@ -584,6 +678,7 @@ function startGame() {
 function gameOver(reason) {
     gameActive = false;
     calculateFinalScore();
+    saveBehaviorStatsToFile(); // 將統計寫入檔案
     titleText.innerText = "失敗";
     titleText.style.color = "#ff5555";
     descText.innerText = reason;
@@ -594,6 +689,7 @@ function gameOver(reason) {
 function gameWin() {
     gameActive = false;
     calculateFinalScore();
+    saveBehaviorStatsToFile(); // 將統計寫入檔案
     titleText.innerText = "抵達彼岸！";
     titleText.style.color = "#66BB6A";
     descText.innerText = "恭喜你成功渡河！";
@@ -601,9 +697,39 @@ function gameWin() {
     messageBox.style.display = 'block';
 }
 
+// 記錄按鈕點擊的輔助函數
+function recordButtonClick() {
+    if (!gameActive) return;
+    userBehavior.totalButtonClicks++;
+    userBehavior.clickTimestamps.push(Date.now());
+    // 只保留最近 100 次點擊的時間戳（避免記憶體過大）
+    if (userBehavior.clickTimestamps.length > 100) {
+        userBehavior.clickTimestamps.shift();
+    }
+}
+
+// 取得使用者行為統計數據
+function getUserBehaviorStats() {
+    return {
+        totalButtonClicks: userBehavior.totalButtonClicks,
+        rapidClickCount: userBehavior.getRapidClickCount(),
+        idleTimeRatio: userBehavior.getIdleTimeRatio(),
+        successfulMoves: scoreSystem.moveCount,
+        failedClicks: userBehavior.totalButtonClicks - scoreSystem.moveCount
+    };
+}
+
+
 // 鍵盤控制
 window.addEventListener('keydown', (e) => {
     if (!gameActive) return;
+    
+    // 記錄所有按鈕點擊
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || 
+        e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        recordButtonClick();
+    }
+    
     switch(e.key) {
         case 'ArrowUp': movePlayer(0, -1); break;
         case 'ArrowDown': movePlayer(0, 1); break;
@@ -617,6 +743,10 @@ let touchActive = false;
 
 function handleTouchMove(dx, dy) {
     if (!gameActive || touchActive) return;
+    
+    // 記錄觸控點擊
+    recordButtonClick();
+    
     touchActive = true;
     movePlayer(dx, dy);
 }
