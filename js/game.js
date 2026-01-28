@@ -16,16 +16,44 @@ const viewport = {
     offsetY: 0,           // 視窗垂直偏移量（以格子為單位）
     headerRows: 3,        // Header 固定行數（頂部岸邊）
     footerRows: 3,        // Footer 固定行數（底部岸邊）
-    visibleRows: 10,      // 可見區域的行數（640px / 40px = 16行，減去header和footer = 10行）
+    visibleRows: 13,      // 可見區域的行數（640px / 40px = 16行，減去header 3行 = 13行）
     playerFixedScreenY: 11, // 角色在畫面中的固定位置（行數，從頂部算起）
     getCameraOffset: function() {
         // 計算視窗偏移，讓角色保持在畫面固定位置
         const playerY = gameState.player.targetY !== undefined ? gameState.player.targetY : gameState.player.y;
         // 計算需要的偏移量：讓角色的世界座標對應到固定的螢幕位置
         const offset = playerY - this.playerFixedScreenY;
-        // 限制偏移範圍：不能超過頂部，也不能超過底部
+        // 限制偏移範圍：
+        // - 不能超過頂部（minOffset = 0）
+        // - 不能超過底部，確保底部3行草地（33-35）始終顯示在畫面最底部
+        //   Canvas 高度 = 640px = 16行（GRID_SIZE = 40px）
+        //   要讓世界座標 33（底部草地第一行）顯示在 Canvas 底部（第16行）
+        //   需要：(33 - offsetY) * 40 = 16 * 40
+        //   即：33 - offsetY = 16，所以 offsetY = 17
         const minOffset = 0;
-        const maxOffset = Math.max(0, ROWS - this.headerRows - this.visibleRows);
+        // 最大偏移量：確保底部草地（33-35）顯示在 Canvas 底部
+        // Canvas 總行數 = 16，底部草地第一行 = 33
+        // 要讓 33 顯示在第 16 行：offsetY = 33 - 16 = 17
+        // 但要考慮 headerRows，實際可見區域從第3行開始
+        // 所以：offsetY = 33 - (16 - 3) = 33 - 13 = 20
+        // 但這樣底部草地不會在 Canvas 最底部
+        // 正確計算：要讓底部草地（33）顯示在 Canvas 最底部（第16行）
+        // screenY = (33 - offsetY) * 40 = 15 * 40 = 600px（Canvas 底部）
+        // 所以：33 - offsetY = 15，offsetY = 18
+        // 但考慮到 headerRows = 3，實際顯示從第3行開始
+        // 所以：offsetY = 33 - (16 - 3) = 20
+        // 但這樣底部草地不會在最底部
+        // 重新計算：Canvas 總共 16 行，headerRows = 3，所以可見區域是 3-15（13行）
+        // 要讓底部草地（33）顯示在第15行（Canvas 底部）：offsetY = 33 - 15 = 18
+        // Canvas 總行數 = 640px / 40px = 16 行（第0-15行）
+        // 底部草地最後一行 = 35（ROWS - 1）
+        // 要讓底部草地最後一行（35）顯示在 Canvas 最底部（第15行）
+        // screenY = (35 - offsetY) * 40 = 15 * 40 = 600px
+        // 所以：35 - offsetY = 15，offsetY = 20
+        const canvasTotalRows = canvas.height / GRID_SIZE; // 16
+        const bottomGrassLastRow = ROWS - 1; // 35
+        // 讓底部草地最後一行顯示在 Canvas 最底部（第15行，索引從0開始）
+        const maxOffset = bottomGrassLastRow - (canvasTotalRows - 1); // 35 - 15 = 20
         return Math.max(minOffset, Math.min(maxOffset, offset));
     }
 };
@@ -293,8 +321,16 @@ function draw() {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     // 1. 繪製環境 (水與岸) - 只繪製可見區域
-    const startRow = Math.floor(viewport.offsetY);
-    const endRow = Math.min(ROWS, Math.ceil(viewport.offsetY + viewport.visibleRows + viewport.headerRows + viewport.footerRows));
+    // 確保底部草地（33-35）始終顯示在畫面底部
+    // 計算顯示範圍：從 offsetY 開始，但至少要包含底部3行草地
+    const startRow = Math.max(0, Math.floor(viewport.offsetY));
+    // 計算應該顯示到哪一行
+    // 如果 offsetY 較小，正常顯示 visibleRows 行
+    // 如果 offsetY 較大，確保底部草地（33-35）顯示在畫面底部
+    const bottomGrassStartRow = ROWS - viewport.footerRows; // 33
+    const calculatedEndRow = Math.ceil(viewport.offsetY + viewport.visibleRows);
+    // 確保至少顯示到底部草地
+    const endRow = Math.max(bottomGrassStartRow + viewport.footerRows, Math.min(ROWS, calculatedEndRow));
     
     for (let row = startRow; row < endRow; row++) {
         const lane = gameState.lanes[row];
@@ -380,6 +416,23 @@ function draw() {
         }
         if(p.life <= 0) gameState.particles.splice(index, 1);
     });
+    
+    // 4. 最後繪製底部草地，確保覆蓋 Canvas 最底部
+    // 強制在 Canvas 最底部繪製綠色草地背景，覆蓋任何藍色水道
+    const bottomGrassRows = viewport.footerRows; // 3
+    const bottomGrassHeight = bottomGrassRows * GRID_SIZE; // 120px
+    
+    // 先填充綠色背景，確保完全覆蓋底部
+    ctx.fillStyle = COLORS.grass;
+    ctx.fillRect(0, canvas.height - bottomGrassHeight, canvas.width, bottomGrassHeight);
+    
+    // 然後繪製底部草地的 voxel 效果（使用之前計算的 bottomGrassStartRow）
+    for (let i = bottomGrassStartRow; i < ROWS; i++) {
+        const lane = gameState.lanes[i];
+        if (lane && lane.type === 'grass') {
+            drawVoxelRect(0, lane.row, COLS, 1, COLORS.grass, COLORS.grassSide, 0);
+        }
+    }
 }
 
 function update() {
@@ -720,7 +773,12 @@ function startGame() {
     // 重置視窗偏移（從底部開始，讓角色顯示在畫面固定位置）
     // 角色起始世界座標是34，要讓它顯示在畫面位置 viewport.playerFixedScreenY
     // offsetY = playerWorldY - playerFixedScreenY
-    viewport.offsetY = 34 - viewport.playerFixedScreenY; // 34 - 11 = 23
+    // 但需要確保底部草地始終顯示在畫面最底部，所以限制在 maxOffset 內
+    const initialOffset = 34 - viewport.playerFixedScreenY;
+    const canvasTotalRows = canvas.height / GRID_SIZE; // 16
+    const bottomGrassLastRow = ROWS - 1; // 35
+    const maxOffset = bottomGrassLastRow - (canvasTotalRows - 1); // 35 - 15 = 20
+    viewport.offsetY = Math.min(initialOffset, maxOffset);
     
     // 重置計分系統
     scoreSystem.total = 0;
