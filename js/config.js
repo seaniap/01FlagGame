@@ -1,7 +1,7 @@
 // 遊戲設定
 const GRID_SIZE = 40; // 基礎格子大小
 const COLS = 12;
-const ROWS = 16;
+const ROWS = 36; // 3行頂部 + 30行水道 + 3行底部
 const VOXEL_DEPTH = 8; // 3D 厚度
 
 // 顏色配置 (Voxel 風格色票)

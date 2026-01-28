@@ -11,6 +11,25 @@ let animationId;
 let gameActive = false;
 let frames = 0;
 
+// 視窗滾動系統
+const viewport = {
+    offsetY: 0,           // 視窗垂直偏移量（以格子為單位）
+    headerRows: 3,        // Header 固定行數（頂部岸邊）
+    footerRows: 3,        // Footer 固定行數（底部岸邊）
+    visibleRows: 10,      // 可見區域的行數（640px / 40px = 16行，減去header和footer = 10行）
+    playerFixedScreenY: 11, // 角色在畫面中的固定位置（行數，從頂部算起）
+    getCameraOffset: function() {
+        // 計算視窗偏移，讓角色保持在畫面固定位置
+        const playerY = gameState.player.targetY !== undefined ? gameState.player.targetY : gameState.player.y;
+        // 計算需要的偏移量：讓角色的世界座標對應到固定的螢幕位置
+        const offset = playerY - this.playerFixedScreenY;
+        // 限制偏移範圍：不能超過頂部，也不能超過底部
+        const minOffset = 0;
+        const maxOffset = Math.max(0, ROWS - this.headerRows - this.visibleRows);
+        return Math.max(minOffset, Math.min(maxOffset, offset));
+    }
+};
+
 // 計分系統
 const scoreSystem = {
     total: 0,
@@ -18,7 +37,7 @@ const scoreSystem = {
     heightBonus: 0,      // 高度獎勵
     boatScore: 0,        // 站在船上的分數
     perfectBonus: 0,     // 完美通關獎勵
-    highestY: 14,        // 最高到達位置 (y越小越高)
+    highestY: 34,        // 最高到達位置 (y越小越高，底部起點是34，頂部是0)
     moveCount: 0,        // 移動次數
     startTime: 0,        // 遊戲開始時間
     lastBoatScoreTime: 0, // 上次計算船分數的時間
@@ -80,26 +99,41 @@ function initMap() {
     // 0-2: 頂部岸邊
     for(let i=0; i<3; i++) createLane(i, 'grass');
     
-    // 3-12: 河流區域 (不同速度與方向)
-    createLane(3, 'water', -1.5, 2); // 向左 (木頭)
-    createLane(4, 'water', 1.0, 3);  // 向右 -> 改為紙船
-    createLane(5, 'water', -2.0, 2); // 向左 (木頭)
-    createLane(6, 'water', 0, 0);    // 休息區
-    createLane(7, 'water', 1.5, 3);  // 向右 -> 改為紙船
-    createLane(8, 'water', -1.2, 2); // 向左 (木頭)
-    createLane(9, 'water', 0.8, 4);  // 向右 -> 改為紙船
-    createLane(10, 'water', -2.5, 2); // 向左 (木頭)
-    createLane(11, 'water', 1.8, 3);  // 向右 -> 改為紙船
-    createLane(12, 'water', -1.2, 3); // 向左 (木頭)
+    // 3-32: 河流區域 (30行水道，不同速度與方向)
+    // 使用模式重複來創建多樣化的水道
+    const waterPatterns = [
+        { speed: -1.5, density: 2 },  // 向左 (木頭)
+        { speed: 1.0, density: 3 },   // 向右 (紙船)
+        { speed: -2.0, density: 2 },  // 向左 (木頭)
+        { speed: 1.5, density: 3 },    // 向右 (紙船)
+        { speed: -1.2, density: 2 },  // 向左 (木頭)
+        { speed: 0.8, density: 4 },    // 向右 (紙船)
+        { speed: -2.5, density: 2 },  // 向左 (木頭)
+        { speed: 1.8, density: 3 },   // 向右 (紙船)
+        { speed: -1.2, density: 3 },  // 向左 (木頭)
+        { speed: 0.5, density: 3 }    // 向右 (紙船)
+    ];
     
-    // 13-15: 底部起點
-    for(let i=13; i<16; i++) createLane(i, 'grass');
+    for(let i = 3; i <= 32; i++) {
+        // 在17和18行創建休息區
+        if (i === 17 || i === 18) {
+            createLane(i, 'water', 0, 0); // 休息區
+        } else {
+            const patternIndex = (i - 3) % waterPatterns.length;
+            const pattern = waterPatterns[patternIndex];
+            createLane(i, 'water', pattern.speed, pattern.density);
+        }
+    }
+    
+    // 33-35: 底部起點
+    for(let i=33; i<36; i++) createLane(i, 'grass');
 
-    // 重置玩家
+    // 重置玩家 - 從底部開始（世界座標34），但會顯示在畫面固定位置
+    const startWorldY = 34; // 底部起點的世界座標
     gameState.player.x = 6;
-    gameState.player.y = 14;
+    gameState.player.y = startWorldY;
     gameState.player.targetX = 6;
-    gameState.player.targetY = 14;
+    gameState.player.targetY = startWorldY;
     gameState.player.isMoving = false;
     gameState.particles = [];
 }
@@ -142,8 +176,8 @@ function createLane(row, type, speed = 0, density = 0) {
             obstacles.push(obstacle);
             currentX += length + gap;
         }
-    } else if (row === 6) {
-        // 中間休息島
+    } else if (row === 17 || row === 18) {
+        // 中間休息島（30行水道的中間位置）
         obstacles.push({x: 0, y: row, width: COLS, type: 'grass'});
     }
 
@@ -169,10 +203,14 @@ function checkBoatOverlap(newX, newWidth, lane) {
 // --- 繪圖核心: 偽 3D Voxel 繪製 ---
 function drawVoxelRect(x, y, w, h, colorTop, colorSide, heightOffset = 0) {
     const screenX = x * GRID_SIZE;
-    const screenY = y * GRID_SIZE;
+    // 應用視窗偏移：將世界座標轉換為螢幕座標
+    const screenY = (y - viewport.offsetY) * GRID_SIZE;
     const width = w * GRID_SIZE;
     const height = h * GRID_SIZE;
     const depth = VOXEL_DEPTH;
+    
+    // 只繪製在可見區域內的物件（優化效能）
+    if (screenY + height < 0 || screenY > canvas.height) return;
 
     // 陰影 (簡單的黑色半透明)
     ctx.fillStyle = 'rgba(0,0,0,0.2)';
@@ -196,11 +234,15 @@ function drawVoxelRect(x, y, w, h, colorTop, colorSide, heightOffset = 0) {
 // 專門繪製紙船的函式（支援不同顏色）
 function drawPaperBoat(x, y, w, h, heightOffset = 0, boatColor = 'white') {
     const screenX = x * GRID_SIZE;
-    const screenY = y * GRID_SIZE;
+    // 應用視窗偏移
+    const screenY = (y - viewport.offsetY) * GRID_SIZE;
     const width = w * GRID_SIZE;
     const height = h * GRID_SIZE;
     const depth = VOXEL_DEPTH;
     const liftY = screenY - heightOffset;
+    
+    // 只繪製在可見區域內的物件
+    if (screenY + height < 0 || screenY > canvas.height) return;
     
     // 根據顏色獲取配色
     const colors = BOAT_COLORS[boatColor] || BOAT_COLORS.white;
@@ -243,12 +285,21 @@ function drawPaperBoat(x, y, w, h, heightOffset = 0, boatColor = 'white') {
 }
 
 function draw() {
+    // 更新視窗偏移（跟隨玩家）
+    viewport.offsetY = viewport.getCameraOffset();
+    
     // 清空畫面
     ctx.fillStyle = COLORS.waterDark;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    // 1. 繪製環境 (水與岸)
-    gameState.lanes.forEach(lane => {
+    // 1. 繪製環境 (水與岸) - 只繪製可見區域
+    const startRow = Math.floor(viewport.offsetY);
+    const endRow = Math.min(ROWS, Math.ceil(viewport.offsetY + viewport.visibleRows + viewport.headerRows + viewport.footerRows));
+    
+    for (let row = startRow; row < endRow; row++) {
+        const lane = gameState.lanes[row];
+        if (!lane) continue;
+        
         if (lane.type === 'grass') {
             // 繪製整條草地
             drawVoxelRect(0, lane.row, COLS, 1, COLORS.grass, COLORS.grassSide, 0);
@@ -257,18 +308,26 @@ function draw() {
             ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
             const offset = (frames * Math.abs(lane.speed) * 0.5) % GRID_SIZE;
             const direction = lane.speed > 0 ? 1 : -1;
-            for(let i=0; i<COLS+1; i++) {
-                if ((i + lane.row) % 3 === 0) { // 隨機感
-                     let waveX = (i * GRID_SIZE) + (offset * direction);
-                     if (lane.speed < 0) waveX = (i * GRID_SIZE) - (offset);
-                     ctx.fillRect(waveX % canvas.width, lane.row * GRID_SIZE + 10, 20, 4);
+            const screenY = (lane.row - viewport.offsetY) * GRID_SIZE;
+            
+            // 只繪製可見區域內的水紋
+            if (screenY >= -GRID_SIZE && screenY <= canvas.height) {
+                for(let i=0; i<COLS+1; i++) {
+                    if ((i + lane.row) % 3 === 0) { // 隨機感
+                         let waveX = (i * GRID_SIZE) + (offset * direction);
+                         if (lane.speed < 0) waveX = (i * GRID_SIZE) - (offset);
+                         ctx.fillRect(waveX % canvas.width, screenY + 10, 20, 4);
+                    }
                 }
             }
         }
-    });
+    }
 
-    // 2. 繪製障礙物 (木頭 或 紙船)
-    gameState.lanes.forEach(lane => {
+    // 2. 繪製障礙物 (木頭 或 紙船) - 只繪製可見區域
+    for (let row = startRow; row < endRow; row++) {
+        const lane = gameState.lanes[row];
+        if (!lane) continue;
+        
         lane.obstacles.forEach(obs => {
             let lift = lane.type === 'water' ? 2 : 0;
             
@@ -283,7 +342,7 @@ function draw() {
                 drawVoxelRect(obs.x, obs.y, obs.width, 0.8, colorTop, colorSide, lift);
             }
         });
-    });
+    }
 
     // 3. 繪製玩家
     let jumpHeight = 0;
@@ -311,8 +370,14 @@ function draw() {
         p.life--;
         p.x += p.vx;
         p.y += p.vy;
-        ctx.fillStyle = `rgba(225, 245, 254, ${p.life / 20})`;
-        ctx.fillRect(p.x * GRID_SIZE, p.y * GRID_SIZE, p.size, p.size);
+        const screenX = p.x * GRID_SIZE;
+        const screenY = (p.y - viewport.offsetY) * GRID_SIZE;
+        
+        // 只繪製可見區域內的粒子
+        if (screenY >= -p.size && screenY <= canvas.height + p.size) {
+            ctx.fillStyle = `rgba(225, 245, 254, ${p.life / 20})`;
+            ctx.fillRect(screenX, screenY, p.size, p.size);
+        }
         if(p.life <= 0) gameState.particles.splice(index, 1);
     });
 }
@@ -652,13 +717,18 @@ function startGame() {
     initMap();
     gameActive = true;
     
+    // 重置視窗偏移（從底部開始，讓角色顯示在畫面固定位置）
+    // 角色起始世界座標是34，要讓它顯示在畫面位置 viewport.playerFixedScreenY
+    // offsetY = playerWorldY - playerFixedScreenY
+    viewport.offsetY = 34 - viewport.playerFixedScreenY; // 34 - 11 = 23
+    
     // 重置計分系統
     scoreSystem.total = 0;
     scoreSystem.moveScore = 0;
     scoreSystem.heightBonus = 0;
     scoreSystem.boatScore = 0;
     scoreSystem.perfectBonus = 0;
-    scoreSystem.highestY = 14;
+    scoreSystem.highestY = 34; // 從底部開始
     scoreSystem.moveCount = 0;
     scoreSystem.startTime = Date.now();
     scoreSystem.lastBoatScoreTime = Date.now();
