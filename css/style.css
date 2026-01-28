@@ -127,6 +127,64 @@ button:active {
 .touch-btn.left { grid-column: 1; grid-row: 2; }
 .touch-btn.right { grid-column: 3; grid-row: 2; }
 
+/* 時間顯示（左上角） */
+#time-display {
+    position: absolute;
+    top: 15px;
+    left: 15px;
+    background: rgba(0, 0, 0, 0.7);
+    padding: 10px 20px;
+    border-radius: 8px;
+    font-size: 24px;
+    font-weight: bold;
+    color: #4FC3F7;
+    text-shadow: 2px 2px 4px rgba(0,0,0,0.8);
+    z-index: 100;
+    pointer-events: none;
+    border: 2px solid rgba(79, 195, 247, 0.5);
+}
+
+/* 分數顯示（右上角） */
+#score-display {
+    position: absolute;
+    top: 15px;
+    right: 15px;
+    background: rgba(0, 0, 0, 0.7);
+    padding: 10px 20px;
+    border-radius: 8px;
+    font-size: 24px;
+    font-weight: bold;
+    color: #ffcc00;
+    text-shadow: 2px 2px 4px rgba(0,0,0,0.8);
+    z-index: 100;
+    pointer-events: none;
+    border: 2px solid rgba(255, 204, 0, 0.5);
+}
+
+/* 分數明細 */
+#score-breakdown {
+    font-size: 14px;
+    color: #fff;
+    margin-top: 10px;
+    text-align: left;
+    line-height: 1.6;
+}
+
+.score-item {
+    display: flex;
+    justify-content: space-between;
+    margin: 5px 0;
+}
+
+.score-label {
+    color: #aaa;
+}
+
+.score-value {
+    color: #ffcc00;
+    font-weight: bold;
+}
+
 /* 手機裝置顯示觸控按鈕 */
 @media (max-width: 768px) {
     #touch-controls {
@@ -135,5 +193,11 @@ button:active {
     
     .controls-hint {
         display: none; /* 隱藏鍵盤提示 */
+    }
+    
+    #time-display,
+    #score-display {
+        font-size: 18px;
+        padding: 8px 15px;
     }
 }

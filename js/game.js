@@ -3,10 +3,28 @@ const ctx = canvas.getContext('2d');
 const messageBox = document.getElementById('message-box');
 const titleText = document.getElementById('title-text');
 const descText = document.getElementById('desc-text');
+const scoreDisplay = document.getElementById('current-score');
+const timeDisplay = document.getElementById('current-time');
+const scoreBreakdown = document.getElementById('score-breakdown');
 
 let animationId;
 let gameActive = false;
 let frames = 0;
+
+// 計分系統
+const scoreSystem = {
+    total: 0,
+    moveScore: 0,        // 基礎移動分數
+    heightBonus: 0,      // 高度獎勵
+    boatScore: 0,        // 站在船上的分數
+    perfectBonus: 0,     // 完美通關獎勵
+    highestY: 14,        // 最高到達位置 (y越小越高)
+    moveCount: 0,        // 移動次數
+    startTime: 0,        // 遊戲開始時間
+    lastBoatScoreTime: 0, // 上次計算船分數的時間
+    currentBoatColor: null, // 當前站的船顏色
+    hasFallen: false      // 是否落過水
+};
 
 // 遊戲狀態
 const gameState = {
@@ -52,20 +70,36 @@ function createLane(row, type, speed = 0, density = 0) {
         // 決定障礙物類型：向右(speed > 0)是紙船，向左是木頭
         let obsType = speed > 0 ? 'paper_boat' : 'log';
         
-        // 生成障礙物
+        // 生成障礙物，確保船隻之間有足夠間隔
         let currentX = -2;
         while (currentX < COLS + 2) {
-            // 木頭長度隨機 (2 到 4 格)
-            let length = Math.floor(Math.random() * 3) + 2; 
-            // 間隔
-            let gap = Math.floor(Math.random() * 4) + 2;
+            // 木頭/船長度隨機 (2 到 3 格，避免太長導致重疊)
+            let length = Math.floor(Math.random() * 2) + 2; 
+            // 間隔：確保至少 4 格間距，最多 7 格（避免重疊）
+            let gap = Math.floor(Math.random() * 4) + 4;
             
-            obstacles.push({
+            let obstacle = {
                 x: currentX,
                 y: row,
                 width: length,
                 type: obsType
-            });
+            };
+            
+            // 如果是紙船，隨機分配顏色（白色、紅色、黃色）
+            if (obsType === 'paper_boat') {
+                const colors = ['white', 'red', 'yellow'];
+                // 紅色機率較低，黃色中等，白色較高
+                const rand = Math.random();
+                if (rand < 0.15) {
+                    obstacle.boatColor = 'red';      // 15% 紅色
+                } else if (rand < 0.4) {
+                    obstacle.boatColor = 'yellow';  // 25% 黃色
+                } else {
+                    obstacle.boatColor = 'white';    // 60% 白色
+                }
+            }
+            
+            obstacles.push(obstacle);
             currentX += length + gap;
         }
     } else if (row === 6) {
@@ -79,6 +113,17 @@ function createLane(row, type, speed = 0, density = 0) {
         speed: speed,
         obstacles: obstacles
     });
+}
+
+// 檢查船隻是否與其他船隻重疊
+function checkBoatOverlap(newX, newWidth, lane) {
+    for (let obs of lane.obstacles) {
+        // 檢查是否有重疊：新船隻的右邊界 > 現有船隻的左邊界 且 新船隻的左邊界 < 現有船隻的右邊界
+        if (newX + newWidth > obs.x && newX < obs.x + obs.width) {
+            return true; // 重疊
+        }
+    }
+    return false; // 不重疊
 }
 
 // --- 繪圖核心: 偽 3D Voxel 繪製 ---
@@ -108,32 +153,34 @@ function drawVoxelRect(x, y, w, h, colorTop, colorSide, heightOffset = 0) {
     ctx.strokeRect(screenX, screenY - heightOffset, width, height);
 }
 
-// 專門繪製紙船的函式
-function drawPaperBoat(x, y, w, h, heightOffset = 0) {
+// 專門繪製紙船的函式（支援不同顏色）
+function drawPaperBoat(x, y, w, h, heightOffset = 0, boatColor = 'white') {
     const screenX = x * GRID_SIZE;
     const screenY = y * GRID_SIZE;
     const width = w * GRID_SIZE;
     const height = h * GRID_SIZE;
     const depth = VOXEL_DEPTH;
     const liftY = screenY - heightOffset;
+    
+    // 根據顏色獲取配色
+    const colors = BOAT_COLORS[boatColor] || BOAT_COLORS.white;
 
     // 1. 陰影
     ctx.fillStyle = 'rgba(0,0,0,0.2)';
     ctx.fillRect(screenX + 5, screenY + 5, width, height);
 
-    // 2. 船身底座 (類似 Voxel Rect，但用白色)
-    ctx.fillStyle = COLORS.paperBoatSide;
+    // 2. 船身底座
+    ctx.fillStyle = colors.side;
     ctx.fillRect(screenX, screenY + height - heightOffset, width, depth); // 側面
 
-    ctx.fillStyle = COLORS.paperBoat; // 頂面(船艙)
+    ctx.fillStyle = colors.main; // 頂面(船艙)
     ctx.fillRect(screenX, liftY, width, height);
     
     // 3. 船的細節：中間的三角形摺痕 (Paper Fold)
-    // 畫一個梯形或三角形在中間，模擬紙船的突起
     const peakHeight = 12; 
     const sideMargin = 10;
     
-    ctx.fillStyle = COLORS.paperBoatDark;
+    ctx.fillStyle = colors.dark;
     ctx.beginPath();
     // 左下點
     ctx.moveTo(screenX + sideMargin, liftY + height/2);
@@ -148,7 +195,7 @@ function drawPaperBoat(x, y, w, h, heightOffset = 0) {
     
     // 增加一條摺痕線
     ctx.beginPath();
-    ctx.strokeStyle = 'rgba(0,0,0,0.1)';
+    ctx.strokeStyle = 'rgba(0,0,0,0.2)';
     ctx.lineWidth = 2;
     ctx.moveTo(screenX + width/2, liftY - peakHeight);
     ctx.lineTo(screenX + width/2, liftY + height - 5);
@@ -186,8 +233,9 @@ function draw() {
             let lift = lane.type === 'water' ? 2 : 0;
             
             if (obs.type === 'paper_boat') {
-                // 繪製紙船
-                drawPaperBoat(obs.x, obs.y, obs.width, 0.8, lift);
+                // 繪製紙船（帶顏色）
+                const boatColor = obs.boatColor || 'white';
+                drawPaperBoat(obs.x, obs.y, obs.width, 0.8, lift, boatColor);
             } else {
                 // 繪製木頭或草地
                 let colorTop = lane.type === 'grass' || obs.type === 'grass' ? COLORS.grass : COLORS.log;
@@ -240,12 +288,52 @@ function update() {
                 obs.x += lane.speed * 0.02; // 0.02 是時間步長
             });
 
-            // 循環機制
+            // 循環機制：確保船隻重新出現時不會重疊
             lane.obstacles.forEach(obs => {
                 if (lane.speed > 0 && obs.x > COLS) {
-                    obs.x = -obs.width - (Math.random() * 2);
+                    // 向右移動的船隻，從左邊重新出現
+                    let newX = -obs.width - 4; // 從左邊外側開始，至少間隔 4 格
+                    let attempts = 0;
+                    // 確保不會與其他船隻重疊
+                    while (checkBoatOverlap(newX, obs.width, lane) && attempts < 10) {
+                        newX -= (obs.width + 4 + Math.random() * 2);
+                        attempts++;
+                    }
+                    obs.x = newX;
+                    
+                    // 重新分配船隻顏色（如果是紙船）
+                    if (obs.type === 'paper_boat') {
+                        const rand = Math.random();
+                        if (rand < 0.15) {
+                            obs.boatColor = 'red';
+                        } else if (rand < 0.4) {
+                            obs.boatColor = 'yellow';
+                        } else {
+                            obs.boatColor = 'white';
+                        }
+                    }
                 } else if (lane.speed < 0 && obs.x + obs.width < 0) {
-                    obs.x = COLS + (Math.random() * 2);
+                    // 向左移動的船隻，從右邊重新出現
+                    let newX = COLS + 4; // 從右邊外側開始，至少間隔 4 格
+                    let attempts = 0;
+                    // 確保不會與其他船隻重疊
+                    while (checkBoatOverlap(newX, obs.width, lane) && attempts < 10) {
+                        newX += (obs.width + 4 + Math.random() * 2);
+                        attempts++;
+                    }
+                    obs.x = newX;
+                    
+                    // 重新分配船隻顏色（如果是紙船）
+                    if (obs.type === 'paper_boat') {
+                        const rand = Math.random();
+                        if (rand < 0.15) {
+                            obs.boatColor = 'red';
+                        } else if (rand < 0.4) {
+                            obs.boatColor = 'yellow';
+                        } else {
+                            obs.boatColor = 'white';
+                        }
+                    }
                 }
             });
         }
@@ -271,16 +359,55 @@ function update() {
                 gameState.player.x += currentLane.speed * 0.02;
                 gameState.player.targetX = gameState.player.x;
                 
+                // 計分：站在船上獲得持續分數
+                if (obs.type === 'paper_boat' && obs.boatColor) {
+                    const now = Date.now();
+                    const boatColor = obs.boatColor;
+                    const scoreRate = BOAT_COLORS[boatColor].scorePerSecond;
+                    
+                    // 如果換船了，重置計時
+                    if (scoreSystem.currentBoatColor !== boatColor) {
+                        scoreSystem.currentBoatColor = boatColor;
+                        scoreSystem.lastBoatScoreTime = now;
+                    }
+                    
+                    // 每60幀（約1秒）計算一次分數
+                    if (frames % 60 === 0) {
+                        const timeDiff = (now - scoreSystem.lastBoatScoreTime) / 1000; // 秒
+                        if (timeDiff > 0) {
+                            scoreSystem.boatScore += Math.floor(scoreRate * timeDiff);
+                            scoreSystem.lastBoatScoreTime = now;
+                            updateScore();
+                        }
+                    }
+                } else {
+                    // 站在木頭上，重置船顏色
+                    if (scoreSystem.currentBoatColor !== null) {
+                        scoreSystem.currentBoatColor = null;
+                        scoreSystem.lastBoatScoreTime = Date.now();
+                    }
+                }
+                
                 // 檢查是否被帶出螢幕
                 if (gameState.player.x < -1 || gameState.player.x > COLS) {
                     gameOver("你漂流到大海裡了！");
                 }
             } else {
                 // 落水
+                scoreSystem.currentBoatColor = null;
                 createSplash(gameState.player.x, gameState.player.y);
+                scoreSystem.hasFallen = true;
                 gameOver("落水了！");
             }
+        } else {
+            // 在草地上，重置船顏色
+            scoreSystem.currentBoatColor = null;
         }
+    }
+    
+    // 更新時間顯示
+    if (gameActive) {
+        updateTimeDisplay();
     }
 }
 
@@ -299,6 +426,15 @@ function getCollidingObs(playerX, lane) {
 
 function checkLanding() {
     const y = Math.round(gameState.player.y);
+    
+    // 檢查是否到達新的最高位置
+    if (y < scoreSystem.highestY) {
+        const heightDiff = scoreSystem.highestY - y;
+        scoreSystem.highestY = y;
+        scoreSystem.heightBonus += heightDiff * SCORE_CONFIG.heightBonusPerRow;
+        updateScore();
+    }
+    
     // 勝利條件
     if (y <= 2) {
         gameWin();
@@ -310,6 +446,7 @@ function checkLanding() {
         const obs = getCollidingObs(gameState.player.x, lane);
         if (!obs) {
             createSplash(gameState.player.x, gameState.player.y);
+            scoreSystem.hasFallen = true;
             gameOver("撲通！掉進水裡了。");
         }
     }
@@ -330,6 +467,11 @@ function movePlayer(dx, dy) {
     gameState.player.targetY = newY;
     gameState.player.isMoving = true;
     gameState.player.moveProgress = 0;
+    
+    // 計分：成功移動
+    scoreSystem.moveCount++;
+    scoreSystem.moveScore += SCORE_CONFIG.moveScore;
+    updateScore();
 }
 
 function createSplash(x, y) {
@@ -349,6 +491,66 @@ function lerp(start, end, t) {
     return start * (1 - t) + end * t;
 }
 
+// 更新分數顯示
+function updateScore() {
+    scoreSystem.total = scoreSystem.moveScore + scoreSystem.heightBonus + 
+                       scoreSystem.boatScore + scoreSystem.perfectBonus;
+    if (scoreDisplay) {
+        scoreDisplay.textContent = scoreSystem.total;
+    }
+}
+
+// 更新時間顯示
+function updateTimeDisplay() {
+    if (!timeDisplay || !scoreSystem.startTime) return;
+    const elapsed = (Date.now() - scoreSystem.startTime) / 1000; // 秒
+    const minutes = Math.floor(elapsed / 60);
+    const seconds = Math.floor(elapsed % 60);
+    timeDisplay.textContent = `${minutes}:${seconds.toString().padStart(2, '0')}`;
+}
+
+// 計算最終分數
+function calculateFinalScore() {
+    // 完美通關獎勵
+    if (!scoreSystem.hasFallen) {
+        scoreSystem.perfectBonus = SCORE_CONFIG.perfectBonus;
+    }
+    updateScore();
+}
+
+// 顯示分數明細
+function showScoreBreakdown() {
+    if (!scoreBreakdown) return;
+    const breakdown = `
+        <div class="score-item">
+            <span class="score-label">移動分數:</span>
+            <span class="score-value">${scoreSystem.moveScore}</span>
+        </div>
+        <div class="score-item">
+            <span class="score-label">高度獎勵:</span>
+            <span class="score-value">${scoreSystem.heightBonus}</span>
+        </div>
+        ${scoreSystem.boatScore > 0 ? `
+        <div class="score-item">
+            <span class="score-label">船隻分數:</span>
+            <span class="score-value">${scoreSystem.boatScore}</span>
+        </div>
+        ` : ''}
+        ${scoreSystem.perfectBonus > 0 ? `
+        <div class="score-item">
+            <span class="score-label">完美通關:</span>
+            <span class="score-value">${scoreSystem.perfectBonus}</span>
+        </div>
+        ` : ''}
+        <div class="score-item" style="margin-top: 10px; border-top: 1px solid #555; padding-top: 10px;">
+            <span class="score-label" style="font-size: 18px;">總分:</span>
+            <span class="score-value" style="font-size: 18px;">${scoreSystem.total}</span>
+        </div>
+    `;
+    scoreBreakdown.innerHTML = breakdown;
+    scoreBreakdown.style.display = 'block';
+}
+
 function gameLoop() {
     update();
     draw();
@@ -359,21 +561,43 @@ function startGame() {
     messageBox.style.display = 'none';
     initMap();
     gameActive = true;
+    
+    // 重置計分系統
+    scoreSystem.total = 0;
+    scoreSystem.moveScore = 0;
+    scoreSystem.heightBonus = 0;
+    scoreSystem.boatScore = 0;
+    scoreSystem.perfectBonus = 0;
+    scoreSystem.highestY = 14;
+    scoreSystem.moveCount = 0;
+    scoreSystem.startTime = Date.now();
+    scoreSystem.lastBoatScoreTime = Date.now();
+    scoreSystem.currentBoatColor = null;
+    scoreSystem.hasFallen = false;
+    updateScore();
+    updateTimeDisplay();
+    if (scoreBreakdown) {
+        scoreBreakdown.style.display = 'none';
+    }
 }
 
 function gameOver(reason) {
     gameActive = false;
+    calculateFinalScore();
     titleText.innerText = "失敗";
     titleText.style.color = "#ff5555";
     descText.innerText = reason;
+    showScoreBreakdown();
     messageBox.style.display = 'block';
 }
 
 function gameWin() {
     gameActive = false;
+    calculateFinalScore();
     titleText.innerText = "抵達彼岸！";
     titleText.style.color = "#66BB6A";
     descText.innerText = "恭喜你成功渡河！";
+    showScoreBreakdown();
     messageBox.style.display = 'block';
 }
 
