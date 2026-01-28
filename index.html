@@ -89,6 +89,61 @@
             color: #aaa;
             font-size: 14px;
         }
+
+        /* 觸控按鈕容器 */
+        #touch-controls {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: none; /* 預設隱藏，手機上顯示 */
+            grid-template-columns: repeat(3, 60px);
+            grid-template-rows: repeat(3, 60px);
+            gap: 5px;
+            pointer-events: auto;
+            z-index: 1000;
+        }
+
+        /* 觸控按鈕 */
+        .touch-btn {
+            width: 60px;
+            height: 60px;
+            background: rgba(255, 255, 255, 0.3);
+            border: 3px solid rgba(255, 255, 255, 0.6);
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            color: white;
+            cursor: pointer;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+            transition: all 0.1s;
+            font-weight: bold;
+            text-shadow: 1px 1px 2px rgba(0,0,0,0.5);
+        }
+
+        .touch-btn:active {
+            background: rgba(255, 255, 255, 0.5);
+            transform: scale(0.95);
+        }
+
+        .touch-btn.up { grid-column: 2; grid-row: 1; }
+        .touch-btn.down { grid-column: 2; grid-row: 3; }
+        .touch-btn.left { grid-column: 1; grid-row: 2; }
+        .touch-btn.right { grid-column: 3; grid-row: 2; }
+
+        /* 手機裝置顯示觸控按鈕 */
+        @media (max-width: 768px) {
+            #touch-controls {
+                display: grid;
+            }
+            
+            .controls-hint {
+                display: none; /* 隱藏鍵盤提示 */
+            }
+        }
     </style>
 </head>
 <body>
@@ -106,6 +161,14 @@
     </div>
     
     <div class="controls-hint">使用鍵盤方向鍵 ↑ ↓ ← → 移動</div>
+
+    <!-- 觸控控制按鈕 -->
+    <div id="touch-controls">
+        <button class="touch-btn up" ontouchstart="handleTouchMove(0, -1)" ontouchend="handleTouchEnd()">↑</button>
+        <button class="touch-btn left" ontouchstart="handleTouchMove(-1, 0)" ontouchend="handleTouchEnd()">←</button>
+        <button class="touch-btn down" ontouchstart="handleTouchMove(0, 1)" ontouchend="handleTouchEnd()">↓</button>
+        <button class="touch-btn right" ontouchstart="handleTouchMove(1, 0)" ontouchend="handleTouchEnd()">→</button>
+    </div>
 
     <script>
         const canvas = document.getElementById('gameCanvas');
@@ -522,6 +585,32 @@
                 case 'ArrowRight': movePlayer(1, 0); break;
             }
         });
+
+        // 觸控控制處理
+        let touchActive = false;
+        
+        function handleTouchMove(dx, dy) {
+            if (!gameActive || touchActive) return;
+            touchActive = true;
+            movePlayer(dx, dy);
+        }
+        
+        function handleTouchEnd() {
+            touchActive = false;
+        }
+        
+        // 防止觸控時的預設行為（避免頁面滾動）
+        document.addEventListener('touchstart', (e) => {
+            if (e.target.classList.contains('touch-btn')) {
+                e.preventDefault();
+            }
+        }, { passive: false });
+        
+        document.addEventListener('touchmove', (e) => {
+            if (e.target.classList.contains('touch-btn')) {
+                e.preventDefault();
+            }
+        }, { passive: false });
 
         // 初始畫面
         messageBox.style.display = 'block';
